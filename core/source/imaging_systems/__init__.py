@@ -1,0 +1,3 @@
+"""
+Imaging Systems Ingestion Source.
+"""

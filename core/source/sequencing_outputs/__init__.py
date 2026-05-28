@@ -1,0 +1,3 @@
+"""
+Sequencing Outputs Ingestion Source.
+"""
