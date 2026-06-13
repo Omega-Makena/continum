@@ -1,0 +1,98 @@
+# ============================================================================
+# Continium / biotwin + scarcity — dependency manifest
+# ============================================================================
+# `pyproject.toml` is the source of truth for biotwin's PEP-621 groups. This
+# file is the human-readable UNION across biotwin AND the scarcity engine it
+# imports (pyproject omits scarcity's own runtime deps — they are listed here).
+#
+# TWO-PROCESS DESIGN (docs/ARCHITECTURE.md): embedding_service (PyTorch) and
+# dynamics_core (JAX) are MUTUALLY EXCLUSIVE at runtime and belong in separate
+# venvs. This file groups them so the split is explicit; do not assume one env
+# satisfies both for production.
+#
+# Install the Phase-0 working set (matches the chosen scope):
+#   python -m pip install -r requirements.txt
+# (the embedding_service block at the bottom is commented out — see note there)
+# ============================================================================
+
+# ── Core (shared by both processes; pure Python) ───────────────────────────
+numpy>=1.26
+scipy>=1.13
+pandas>=2.2
+pyarrow>=16
+pydantic>=2.7
+click>=8.1
+rich>=13
+fsspec>=2024.3
+h5py>=3.11
+
+# ── scarcity engine runtime deps (imported by biotwin; absent from pyproject)
+numba>=0.59           # vectorized hypothesis pool, RRCF anomaly, VARX/GARCH
+scikit-learn>=1.4     # used across engine/causal
+psutil>=5.9           # runtime.Telemetry resource metrics
+PyYAML>=6.0           # fmi config loading
+cryptography>=42      # federation.secure_aggregation key pairs
+websockets>=12        # federation.ws_transport
+fastapi>=0.110        # dashboard ASGI app
+uvicorn>=0.29         # ASGI server for dashboard
+pynvml>=11.5          # optional GPU telemetry (degrades gracefully if absent)
+dowhy>=0.11           # causal.run_causal pipeline
+econml>=0.15          # causal estimators (pulled by dowhy usage)
+statsmodels>=0.14     # causal/time-series
+
+# ── PROCESS 2: dynamics_core (JAX + Diffrax + Equinox) ─────────────────────
+# CPU wheels install cleanly on Windows. For CUDA:
+#   pip install "jax[cuda12]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+jax>=0.4.28
+jaxlib>=0.4.28
+equinox>=0.11         # pytree neural ODE/SDE modules
+diffrax>=0.6          # stiff SDE/ODE solvers (Kvaerno, Brownian, jumps)
+optax>=0.2            # JAX optimisers (test-time adaptation)
+lineax>=0.0.5         # linear solvers for implicit Kvaerno step
+
+# ── Cohort model (NumPyro / Blackjax — JAX-compatible) ─────────────────────
+numpyro>=0.15         # hierarchical Bayes (MCMC / SVI) — magnitude calibration
+blackjax>=1.2         # NUTS / HMC
+
+# ── Knowledge layer (KEGG / Reactome / ontologies) ─────────────────────────
+requests>=2.32
+lxml>=5.2
+obonet>=1.0           # OBO/OWL ontology parsing (GO, HPO)
+networkx>=3.3         # graph manipulation before HypergraphStore
+bioservices>=1.12     # KEGG/Reactome REST wrappers
+
+# ── Development / testing ──────────────────────────────────────────────────
+pytest>=8
+pytest-cov>=5
+pytest-xdist>=3
+pytest-asyncio>=0.23  # scarcity has async (DRG, stream, federation) tests
+hypothesis>=6.100
+mypy>=1.10
+ruff>=0.4
+pre-commit>=3.7
+ipykernel>=6.29
+matplotlib>=3.9
+
+# ============================================================================
+# ── PROCESS 1: embedding_service (PyTorch, OFFLINE) ── DEFERRED ─────────────
+# Not installed in the Phase-0 set. Mutually exclusive with the JAX process;
+# install in a SEPARATE venv. Note: openslide-python requires the OpenSlide
+# C library on the system (not pip-installable alone on Windows) — install
+# OpenSlide binaries first, or drop WSI support.
+#
+# torch>=2.3                 # already present (2.5.1+cu121)
+# torchvision>=0.18
+# transformers>=4.41         # pretrained clinical/molecular encoders
+# einops>=0.8
+# timm>=1.0                  # vision encoders (histopathology WSI)
+# openslide-python>=4.0      # REQUIRES system OpenSlide C library
+# pydicom>=2.4               # DICOM imaging
+# nibabel>=5.2               # NIfTI MRI/CT volumes
+# mne>=1.7                   # EEG/MEG preprocessing
+# wfdb>=4.1                  # ECG waveforms
+# biopython>=1.83            # genomics utilities
+# pyfaidx>=0.8               # FASTA/BAM indexed access
+# scanpy>=1.10               # single-cell RNA-seq
+# anndata>=0.10              # scRNA-seq AnnData format
+# squidpy>=1.5               # spatial transcriptomics
+# ============================================================================
