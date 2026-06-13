@@ -8,7 +8,8 @@ Read order:
 
 0. [`organizational_identity.md`](organizational_identity.md) — **the theory beneath the twin.** Read first; everything else is a consequence. Form/direction recover under scarcity; magnitudes do not — the scarcity paradox.
 1. [`dynamics_core.md`](dynamics_core.md) — the latent state, the SDE (not just ODE), scale coupling, absorbing states. **Now a two-layer substrate** (see #1b).
-1b. [`morphological_dynamics.md`](morphological_dynamics.md) — **the primary, recoverable substrate layer.** Coevolving spatial-graph (topology + geometry); kinetics ride on it. **(new substrate layer)**
+1a. [`cellular_dynamics.md`](cellular_dynamics.md) — **the base substrate: build from the cells up.** Cell = fundamental unit (intracellular GRN + lifecycle); tissue/morphology emerge from cell populations. **(new foundational layer)**
+1b. [`morphological_dynamics.md`](morphological_dynamics.md) — **the primary, recoverable substrate layer.** Coevolving spatial-graph (topology + geometry); kinetics ride on it. Re-grounded on cells (1a). **(new substrate layer)**
 2. [`disease_heads.md`](disease_heads.md) — shared immune core + CNS / oncology / autoimmune heads, with biology.
 3. [`assimilation_and_counterfactual.md`](assimilation_and_counterfactual.md) — surprise triggers, filters, treatment rehearsal, active sensing.
 4. [`data_infrastructure.md`](data_infrastructure.md) — embedding service, artifact store, identity, QC-before-surprise.
@@ -50,6 +51,7 @@ blueprint doc. "Severity" is *risk to clinical validity if left as-is*.
 | A17 | Recovery and downstream **exploitation share no data budget**. | The **scarcity paradox**: deep magnitude-hungry consumers fail in proportion to their depth at low N. Consumers must be governed by how much magnitude they demand of per-patient data. | High | organizational_identity |
 | A18 | No **UI / UX** layer at all. | A decision-grade twin needs patient/clinician/operator surfaces whose central job is rendering the form/magnitude split honestly (a prior-driven magnitude shown as a confident number undoes the whole design) plus crisis, active-sensing, and audit-trace UX. | Med | ui_ux |
 | A19 | Biology modelled as **kinetic pathway simulation only**. | Kinetics = rates/concentrations on a *fixed* topology = a **magnitude** machine = the part that doesn't recover at N=1. The target diseases are **morphological** (connectome degradation, tumour/TME spatial architecture, tissue-damage networks). Morphology = *form* = the recoverable organizational identity, so it must be the primary substrate layer (coevolving spatial-graph), with kinetics riding on it. | High | morphological_dynamics |
+| A20 | Substrate modelled at **abstract nodes**, not grounded in cells. | We build from the cells up: the fundamental unit is the **cell** (intracellular GRN + fate + lifecycle). Kinetics are *intracellular*; tissue/morphology **emerge** from cell populations (division adds nodes, death removes them) rather than being hand-set. This is what ties the model to single-cell data and makes structural change biologically literal. | High | cellular_dynamics |
 
 The pre-existing `docs/OPEN_QUESTIONS.md` items (identifiability at N=1, stiffness budget, shared-core
 ambiguity, causal commitment, `kshiked/` missing, prior strength, trigger thresholds, burst/cooldown)
