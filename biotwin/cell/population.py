@@ -34,7 +34,19 @@ class CellTrajectory:
     ts: Array
     alive_series: Bool[Array, "n M"]
     ctype_series: Int[Array, "n M"]
+    pos_series: Array          # (n, M, k) — positions, for the emergent tissue graph
+    gene_series: Array         # (n, M, G) — intracellular state
     final: CellState
+
+    def state_at(self, i: int) -> CellState:
+        """Reconstruct a CellState at saved index i (for the cells->tissue bridge)."""
+        return CellState(
+            gene=self.gene_series[i],
+            ctype=self.ctype_series[i],
+            pos=self.pos_series[i],
+            age=jnp.zeros(self.alive_series.shape[1]),
+            alive=self.alive_series[i],
+        )
 
     def population_series(self) -> np.ndarray:
         return np.asarray(jnp.sum(self.alive_series, axis=1))
@@ -61,7 +73,7 @@ class CellPopulationModel(eqx.Module):
 
         def step(carry, _):
             st, k = carry
-            k, k_noise, k_death, k_div, k_dn = jax.random.split(k, 5)
+            k, k_noise, k_death, k_div, k_dn, k_pj = jax.random.split(k, 6)
             gene, ctype, pos, age, alive = st.gene, st.ctype, st.pos, st.age, st.alive
             alive_f = alive.astype(gene.dtype)
 
@@ -96,9 +108,12 @@ class CellPopulationModel(eqx.Module):
             dnoise = p.div_noise * jax.random.normal(k_dn, (M, G))
             daughter_gene = jnp.clip(gene[parents] + dnoise, 0.0, None)
 
+            daughter_pos = pos[parents] + p.pos_jitter * jax.random.normal(
+                k_pj, (M, pos.shape[1])
+            )
             gene = gene.at[slots].set(daughter_gene, mode="drop")
             ctype = ctype.at[slots].set(ctype[parents], mode="drop")
-            pos = pos.at[slots].set(pos[parents], mode="drop")
+            pos = pos.at[slots].set(daughter_pos, mode="drop")
             age = age.at[slots].set(0.0, mode="drop")
             alive = alive.at[slots].set(True, mode="drop")
             # parent re-enters the cycle
@@ -106,12 +121,12 @@ class CellPopulationModel(eqx.Module):
             age = age.at[parent_slots].set(0.0, mode="drop")
 
             st2 = CellState(gene=gene, ctype=ctype, pos=pos, age=age, alive=alive)
-            return (st2, k), (alive, ctype)
+            return (st2, k), (alive, ctype, pos, gene)
 
-        (final, _), (alive_s, ctype_s) = jax.lax.scan(
+        (final, _), (alive_s, ctype_s, pos_s, gene_s) = jax.lax.scan(
             step, (state0, key), None, length=n_steps
         )
-        return final, alive_s, ctype_s
+        return final, alive_s, ctype_s, pos_s, gene_s
 
     def simulate(
         self,
@@ -126,11 +141,15 @@ class CellPopulationModel(eqx.Module):
         """Run the cellular simulation over [t0, t1]; return a subsampled history
         of occupancy + fate plus the final state. One compiled scan."""
         n_steps = max(int(np.ceil((float(t1) - float(t0)) / dt)), n_save)
-        final, alive_s, ctype_s = self._scan(state0, float(t0), float(t1), n_steps, key)
+        final, alive_s, ctype_s, pos_s, gene_s = self._scan(
+            state0, float(t0), float(t1), n_steps, key
+        )
         idx = jnp.asarray(np.linspace(0, n_steps - 1, n_save).round().astype(int))
         return CellTrajectory(
             ts=jnp.linspace(t0, t1, n_save),
             alive_series=alive_s[idx],
             ctype_series=ctype_s[idx],
+            pos_series=pos_s[idx],
+            gene_series=gene_s[idx],
             final=final,
         )

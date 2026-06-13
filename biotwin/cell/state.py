@@ -61,6 +61,7 @@ class CellParams(eqx.Module):
     cycle_time: float = 1.0      # minimum age before a cell may divide
     div_rate: float = 0.8        # division hazard scale once eligible (1/time)
     div_noise: float = 0.05      # asymmetry noise passed to the daughter
+    pos_jitter: float = 0.1      # spatial offset of daughter from parent
     death_rate: float = 0.05     # apoptosis hazard scale (1/time)
 
 
