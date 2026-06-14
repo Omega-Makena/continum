@@ -5,7 +5,7 @@ differentiation in a fixed-capacity masked JAX population. Tissue and organ scal
 emerge from populations of these cells (blueprint/morphological_dynamics.md).
 """
 
-from .grn import cell_type, lateral_signal, toggle_drift
+from .grn import cell_type, lateral_signal, neighbour_signal, toggle_drift
 from .population import CellPopulationModel, CellTrajectory
 from .state import (
     FATE_A,
@@ -25,6 +25,7 @@ __all__ = [
     "FATE_B",
     "toggle_drift",
     "lateral_signal",
+    "neighbour_signal",
     "cell_type",
     "CellPopulationModel",
     "CellTrajectory",

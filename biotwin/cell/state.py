@@ -51,8 +51,10 @@ class CellParams(eqx.Module):
     hill_n: float = 4.0          # Hill cooperativity (>1 for bistability)
     sigma: float = 0.08          # expression noise
 
-    # --- lateral signalling (paracrine, mean-field) -------------------------
-    lateral: float = 0.0         # >0: lateral inhibition (promotes fate diversity)
+    # --- lateral signalling --------------------------------------------------
+    lateral: float = 0.0         # mean-field lateral inhibition (population-wide)
+    signal_radius: float = 1.5   # spatial neighbourhood for juxtacrine signalling
+    signal_strength: float = 0.0 # >0: spatial-neighbour lateral inhibition (Notch/Delta)
 
     # --- differentiation readout -------------------------------------------
     type_margin: float = 0.15    # |a-b| beyond which a fate is called

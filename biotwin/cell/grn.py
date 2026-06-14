@@ -53,6 +53,30 @@ def lateral_signal(
     return -p.lateral * mean_gene[None, :]
 
 
+def neighbour_signal(
+    gene: Float[Array, "M 2"],
+    pos: Float[Array, "M k"],
+    alive: Float[Array, " M"],
+    p: CellParams,
+) -> Float[Array, "M 2"]:
+    """Juxtacrine spatial-neighbour lateral inhibition (Notch/Delta-like).
+
+    Each cell is repressed by the mean expression of its spatial neighbours
+    (cells within `signal_radius`), so adjacent cells are pushed toward *opposite*
+    fates — producing emergent spatial patterning on the tissue contact graph,
+    not just a population-wide mean field. Always computed (zero when
+    `signal_strength == 0`); jit-safe (no Python branch on a traced param).
+    """
+    m = pos.shape[0]
+    diff = pos[:, None, :] - pos[None, :, :]
+    d2 = jnp.sum(diff ** 2, axis=-1)
+    adj = (d2 < p.signal_radius ** 2) & (alive[:, None] & alive[None, :]) & ~jnp.eye(m, dtype=bool)
+    a_f = adj.astype(gene.dtype)
+    deg = jnp.maximum(jnp.sum(a_f, axis=1, keepdims=True), 1.0)
+    neigh_mean = (a_f @ gene) / deg                    # (M, G) mean neighbour expression
+    return -p.signal_strength * neigh_mean
+
+
 def cell_type(gene: Float[Array, "M 2"], margin: float) -> Array:
     """Fate readout: which gene dominates, else progenitor."""
     a = gene[..., 0]

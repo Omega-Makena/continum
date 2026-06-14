@@ -23,7 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 from jaxtyping import Array, Bool, Int, PRNGKeyArray
 
-from .grn import cell_type, lateral_signal, toggle_drift
+from .grn import cell_type, lateral_signal, neighbour_signal, toggle_drift
 from .state import FATE_A, FATE_B, CellParams, CellState
 
 
@@ -78,7 +78,8 @@ class CellPopulationModel(eqx.Module):
             alive_f = alive.astype(gene.dtype)
 
             # 1. intracellular GRN update (masked to live cells)
-            signal = lateral_signal(gene, alive, p)
+            #    signal = population mean-field + spatial-neighbour (juxtacrine)
+            signal = lateral_signal(gene, alive, p) + neighbour_signal(gene, pos, alive, p)
             drift = toggle_drift(gene, p, signal)
             noise = sqrt_dt * p.sigma * jax.random.normal(k_noise, (M, G))
             gene = gene + alive_f[:, None] * (drift * dt + noise)
