@@ -30,9 +30,11 @@ def _state(pos, alive=None, ctype=None) -> CellState:
     m = pos.shape[0]
     return CellState(
         gene=jnp.ones((m, 2), dtype=jnp.float32),
+        volume=jnp.ones(m), cycle=jnp.zeros(m),
+        divisions=jnp.zeros(m, jnp.int32), energy=jnp.ones(m),
+        cstate=jnp.zeros(m, jnp.int32),
         ctype=jnp.zeros(m, dtype=jnp.int32) if ctype is None else jnp.asarray(ctype, jnp.int32),
         pos=pos,
-        age=jnp.zeros(m),
         alive=jnp.ones(m, dtype=bool) if alive is None else jnp.asarray(alive, bool),
     )
 
@@ -99,11 +101,12 @@ def test_fate_assortativity_of_separated_fates():
 # --------------------------------------------------------------------------- #
 def test_emergent_tissue_grows_with_population():
     model = CellPopulationModel(
-        CellParams(div_rate=2.5, cycle_time=0.2, death_rate=0.0, pos_jitter=0.15)
+        CellParams(cycle_rate=1.2, size_checkpoint=1.0, nutrient_supply=1.0,
+                   necrosis_energy=0.0, pos_jitter=0.15)
     )
     st0 = seed_population(3, 64, jax.random.PRNGKey(0))
-    traj = model.simulate(st0, 0.0, 8.0, jax.random.PRNGKey(0), n_save=40)
-    series = tissue_metrics_series(traj, radius=0.6)
+    traj = model.simulate(st0, 0.0, 14.0, jax.random.PRNGKey(0), n_save=40)
+    series = tissue_metrics_series(traj, radius=1.4)   # ~ cell mechanical spacing
 
     pop0, popf = series[0]["n_alive"], series[-1]["n_alive"]
     e0, ef = series[0]["edge_count"], series[-1]["edge_count"]

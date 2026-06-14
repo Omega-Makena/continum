@@ -77,12 +77,30 @@ so it is fast and `vmap`-able over patients/conditions.
 
 ---
 
-## 6. Phase-0 status (DONE)
+## 6. Status — cellular level COMPLETE
 
-Built and tested (`biotwin/cell/`, 7 tests): toggle-switch differentiation into
-both fates, proliferation grows the population, apoptosis shrinks it, capacity is a
-hard bound, determinism. This is "cellular simulations are possible" — the
-prerequisite the rest of the twin stands on.
+The cellular level is built to the full definition of done — all seven subsystems,
+integrated into one jitted population scan, each tested (`biotwin/cell/`):
 
-Next: spatial-neighbour signalling (replace mean-field), and connecting the cell
-population to the morphology layer (cells → emergent tissue graph).
+1. **Configurable GRN** (`grn.py`) — general sigmoidal N-gene network (signed
+   regulatory matrix); `toggle_switch` and `multi_fate` factories; fate read-out.
+2. **Metabolism** (`metabolism.py`) — crowding → local nutrient → energy charge.
+3. **Cell cycle + growth** (`cycle.py`) — G1/S/G2/M phases, energy/size-gated G1
+   restriction checkpoint, volume growth, division on M completion.
+4. **State machine** (`statemachine.py`) — proliferation / quiescence / senescence
+   (replicative limit) / apoptosis (overcrowding + spontaneous) / necrosis
+   (starvation); terminal states sticky; death execution.
+5. **Signalling** (`signalling.py`) — juxtacrine lateral inhibition + paracrine
+   diffusible ligand field with receptor response into the GRN.
+6. **Mechanics** (`mechanics.py`) — adhesion / repulsion (volume exclusion) /
+   chemotaxis; overdamped motion; daughters mechanically separate.
+7. **Population** (`population.py`) — fixed-capacity `alive`-masked buffer; all of
+   the above in one compiled scan; division via fixed-shape birth matching.
+
+Verified: configurable multistable networks reach distinct fates; crowding lowers
+nutrient/energy; starvation suppresses growth and drives necrosis; the replicative
+limit produces senescence; juxtacrine signalling anticorrelates neighbour fates;
+overlapping cells repel; the population grows/bounds/is deterministic; and the
+emergent tissue graph (cells → contacts) tracks the population.
+
+This area is **done**. Next level up the hierarchy: **Tissues**.

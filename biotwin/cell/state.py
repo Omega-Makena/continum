@@ -1,13 +1,12 @@
-"""Cell population state + parameters.
+"""Comprehensive cell-population state and parameters.
 
-The cell is the fundamental simulated unit (we build from the cells up). A cell
-carries intracellular state (a gene-regulatory network — the real subcellular
-kinetics), a type/fate, a position, a cell-cycle clock, and alive/dead status.
+A cell carries its full internal condition — gene-regulatory state, size, cell-cycle
+progress, lineage division count, energy charge, behavioural state, fate — plus a
+spatial position. The population is a fixed-capacity, `alive`-masked buffer so the
+whole multi-subsystem simulation runs in one jitted scan (population.py).
 
-The population is a FIXED-CAPACITY buffer with an `alive` mask: division activates
-a dead slot, death clears one. This keeps every operation a fixed shape so the
-whole simulation is one jitted lax.scan (variable-N agent models otherwise can't
-be vectorised in JAX). Capacity bounds the maximum cell count.
+CellParams composes every subsystem's parameters (GRN, metabolism, cycle/growth,
+state machine, signalling, mechanics).
 """
 
 from __future__ import annotations
@@ -17,19 +16,21 @@ import jax
 import jax.numpy as jnp
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
 
-# Cell-fate labels (read out from the GRN attractor)
-PROGENITOR = 0
-FATE_A = 1
-FATE_B = 2
+from .grn import PROGENITOR, GRNSpec, toggle_switch
+from .statemachine import PROLIFERATING
 
 
 class CellState(eqx.Module):
-    """Fixed-capacity cell population (a JAX pytree → usable as a scan carry)."""
+    """Fixed-capacity cell population (a JAX pytree → a lax.scan carry)."""
 
-    gene: Float[Array, "M G"]    # intracellular GRN state (>= 0)
-    ctype: Int[Array, " M"]      # fate label (PROGENITOR/FATE_A/FATE_B)
+    gene: Float[Array, "M G"]    # gene-regulatory state (>= 0)
+    volume: Float[Array, " M"]   # cell size
+    cycle: Float[Array, " M"]    # cell-cycle progress in [0, 1)
+    divisions: Int[Array, " M"]  # lineage division count (replicative age)
+    energy: Float[Array, " M"]   # ATP charge in [0, 1]
+    cstate: Int[Array, " M"]     # behavioural state (PROLIFERATING/QUIESCENT/...)
+    ctype: Int[Array, " M"]      # fate label (GRN read-out)
     pos: Float[Array, "M k"]     # spatial position
-    age: Float[Array, " M"]      # time since last division (cell-cycle clock)
     alive: Bool[Array, " M"]     # occupancy mask
 
     @property
@@ -41,30 +42,57 @@ class CellState(eqx.Module):
 
 
 class CellParams(eqx.Module):
-    """Parameters for the cell population (GRN + lifecycle)."""
+    """All subsystem parameters for the cell population."""
 
-    # --- intracellular toggle-switch GRN (mutually repressive genes a, b) ---
-    alpha: float = 0.05          # basal production
-    beta: float = 1.0            # max regulated production
-    gamma: float = 1.0           # degradation rate
-    hill_K: float = 0.5          # repression half-saturation
-    hill_n: float = 4.0          # Hill cooperativity (>1 for bistability)
-    sigma: float = 0.08          # expression noise
+    grn: GRNSpec = eqx.field(default_factory=toggle_switch)
+    sigma: float = 0.06              # gene expression noise
+    type_margin: float = 0.15        # fate read-out margin
 
-    # --- lateral signalling --------------------------------------------------
-    lateral: float = 0.0         # mean-field lateral inhibition (population-wide)
-    signal_radius: float = 1.5   # spatial neighbourhood for juxtacrine signalling
-    signal_strength: float = 0.0 # >0: spatial-neighbour lateral inhibition (Notch/Delta)
+    # metabolism
+    nutrient_supply: float = 1.0
+    crowd_radius: float = 1.5
+    half_crowd: float = 6.0
+    uptake: float = 1.5
+    basal_cost: float = 0.3
+    growth_demand: float = 0.6
 
-    # --- differentiation readout -------------------------------------------
-    type_margin: float = 0.15    # |a-b| beyond which a fate is called
+    # cell cycle + growth
+    cycle_rate: float = 0.5
+    size_checkpoint: float = 1.0
+    energy_checkpoint: float = 0.4
+    growth_rate: float = 1.0
+    max_volume: float = 2.0
 
-    # --- lifecycle ----------------------------------------------------------
-    cycle_time: float = 1.0      # minimum age before a cell may divide
-    div_rate: float = 0.8        # division hazard scale once eligible (1/time)
-    div_noise: float = 0.05      # asymmetry noise passed to the daughter
-    pos_jitter: float = 0.1      # spatial offset of daughter from parent
-    death_rate: float = 0.05     # apoptosis hazard scale (1/time)
+    # state machine
+    quiescence_energy: float = 0.25
+    contact_inhibit: float = 9.0
+    max_divisions: int = 12
+    necrosis_energy: float = 0.08
+    apoptosis_crowd_threshold: float = 12.0
+    apoptosis_steepness: float = 4.0
+    death_exec_rate: float = 3.0
+    spontaneous_apoptosis: float = 0.0   # per-time hazard of programmed death
+
+    # signalling
+    juxta_radius: float = 1.5
+    juxta_strength: float = 0.0
+    paracrine_scale: float = 2.0
+    secretion_gene: int = eqx.field(default=0, static=True)
+    receptor_gene: int = eqx.field(default=0, static=True)
+    receptor_gain: float = 0.0
+
+    # mechanics
+    cell_radius: float = 0.5
+    adhesion_range: float = 1.3
+    repulsion: float = 2.0
+    adhesion: float = 0.3
+    mobility: float = 0.5
+    chemotaxis: float = 0.0
+    pos_jitter: float = 0.15
+
+    @property
+    def n_genes(self) -> int:
+        return self.grn.n_genes
 
 
 def seed_population(
@@ -72,19 +100,27 @@ def seed_population(
     capacity: int,
     key: PRNGKeyArray,
     *,
+    grn: GRNSpec | None = None,
     gene0: float = 0.4,
     jitter: float = 0.05,
-    n_genes: int = 2,
+    volume0: float = 1.2,
+    energy0: float = 0.7,
 ) -> CellState:
-    """Seed `n_init` live progenitor cells (symmetric GRN near the saddle, so
-    noise/signalling breaks symmetry into fates) in a buffer of `capacity`."""
+    """Seed `n_init` live progenitor cells in a buffer of `capacity`."""
     if n_init > capacity:
         raise ValueError(f"n_init {n_init} > capacity {capacity}")
-    k1, k2 = jax.random.split(key)
-    gene = gene0 + jitter * jax.random.normal(k1, (capacity, n_genes))
-    gene = jnp.clip(gene, 0.0, None)
-    ctype = jnp.full((capacity,), PROGENITOR, dtype=jnp.int32)
-    pos = 2.0 * jax.random.uniform(k2, (capacity, 2)) - 1.0
-    age = jnp.zeros((capacity,))
-    alive = jnp.arange(capacity) < n_init
-    return CellState(gene=gene, ctype=ctype, pos=pos, age=age, alive=alive)
+    grn = grn or toggle_switch()
+    g = grn.n_genes
+    k1, k2, k3 = jax.random.split(key, 3)
+    gene = jnp.clip(gene0 + jitter * jax.random.normal(k1, (capacity, g)), 0.0, None)
+    return CellState(
+        gene=gene,
+        volume=jnp.full((capacity,), float(volume0)),
+        cycle=0.3 * jax.random.uniform(k3, (capacity,)),   # spread through G1
+        divisions=jnp.zeros((capacity,), dtype=jnp.int32),
+        energy=jnp.full((capacity,), float(energy0)),
+        cstate=jnp.full((capacity,), PROLIFERATING, dtype=jnp.int32),
+        ctype=jnp.full((capacity,), PROGENITOR, dtype=jnp.int32),
+        pos=2.0 * jax.random.uniform(k2, (capacity, 2)) - 1.0,
+        alive=jnp.arange(capacity) < n_init,
+    )

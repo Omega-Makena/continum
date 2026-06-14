@@ -1,87 +1,106 @@
-"""Intracellular gene-regulatory network — the toggle switch.
+"""Configurable gene-regulatory network.
 
-Two mutually-repressive genes (a, b) — the canonical bistable differentiation
-motif. The symmetric state is unstable; noise and lateral signalling break the
-symmetry, driving each cell into one of two fates (high-a / high-b). Cell type is
-read out from which gene won. This is the real intracellular kinetics that the
-upper scales build on.
+A general sigmoidal GRN over arbitrary N genes:
+
+    dg_i/dt = alpha_i + beta_i * sigmoid( steepness * (Σ_j W_ij g_j - theta_i) )
+              - gamma_i * g_i
+
+W is a signed regulatory matrix (W_ij = effect of gene j on gene i; + activation,
+- repression), so any network topology — feed-forward loops, toggles, oscillators,
+multistable differentiation circuits — is expressible by choosing W/theta. Cell
+fate is read out from the dominant gene (the attractor the cell occupies).
+
+This replaces the hardcoded two-gene toggle with a real, configurable engine; the
+toggle is now just one `GRNSpec` factory.
 """
 
 from __future__ import annotations
 
+import equinox as eqx
+import jax
 import jax.numpy as jnp
+import numpy as np
 from jaxtyping import Array, Float
 
-from .state import FATE_A, FATE_B, PROGENITOR, CellParams
+# Fate labels: 0 = progenitor/uncommitted, 1..G = committed to gene k-1 dominant.
+PROGENITOR = 0
 
 
-def toggle_drift(
-    gene: Float[Array, "M 2"],
-    p: CellParams,
-    signal: Float[Array, "M 2"] | float = 0.0,
-) -> Float[Array, "M 2"]:
-    """dg/dt for the two-gene toggle switch.
+class GRNSpec(eqx.Module):
+    """A gene-regulatory network specification (n_genes = G)."""
 
-    a' = alpha + beta * K^n/(K^n + b^n) - gamma*a + signal_a
-    b' = alpha + beta * K^n/(K^n + a^n) - gamma*b + signal_b
-    """
-    a = gene[..., 0]
-    b = gene[..., 1]
-    Kn = p.hill_K ** p.hill_n
-    rep_by_b = Kn / (Kn + b ** p.hill_n)      # b represses a
-    rep_by_a = Kn / (Kn + a ** p.hill_n)      # a represses b
-    da = p.alpha + p.beta * rep_by_b - p.gamma * a
-    db = p.alpha + p.beta * rep_by_a - p.gamma * b
-    out = jnp.stack([da, db], axis=-1)
-    return out + signal
+    W: Float[Array, "G G"]       # signed regulatory weights
+    alpha: Float[Array, " G"]    # basal production
+    beta: Float[Array, " G"]     # max regulated production
+    gamma: Float[Array, " G"]    # degradation
+    theta: Float[Array, " G"]    # regulatory thresholds
+    steepness: float = 6.0       # sigmoid slope
+
+    @property
+    def n_genes(self) -> int:
+        return self.W.shape[0]
 
 
-def lateral_signal(
-    gene: Float[Array, "M 2"],
-    alive: Float[Array, " M"],
-    p: CellParams,
-) -> Float[Array, "M 2"]:
-    """Mean-field lateral inhibition: each gene is repressed by the live-population
-    mean of the *same* gene, so a fate that becomes common suppresses itself —
-    promoting fate diversity (Notch/Delta-like community effect).
-
-    Always computed (zero when `p.lateral == 0`); no Python branch on the traced
-    parameter, so it is jit-safe inside the scan."""
-    alive_f = alive.astype(gene.dtype)
-    denom = jnp.maximum(jnp.sum(alive_f), 1.0)
-    mean_gene = jnp.sum(gene * alive_f[:, None], axis=0) / denom   # (2,)
-    return -p.lateral * mean_gene[None, :]
-
-
-def neighbour_signal(
-    gene: Float[Array, "M 2"],
-    pos: Float[Array, "M k"],
-    alive: Float[Array, " M"],
-    p: CellParams,
-) -> Float[Array, "M 2"]:
-    """Juxtacrine spatial-neighbour lateral inhibition (Notch/Delta-like).
-
-    Each cell is repressed by the mean expression of its spatial neighbours
-    (cells within `signal_radius`), so adjacent cells are pushed toward *opposite*
-    fates — producing emergent spatial patterning on the tissue contact graph,
-    not just a population-wide mean field. Always computed (zero when
-    `signal_strength == 0`); jit-safe (no Python branch on a traced param).
-    """
-    m = pos.shape[0]
-    diff = pos[:, None, :] - pos[None, :, :]
-    d2 = jnp.sum(diff ** 2, axis=-1)
-    adj = (d2 < p.signal_radius ** 2) & (alive[:, None] & alive[None, :]) & ~jnp.eye(m, dtype=bool)
-    a_f = adj.astype(gene.dtype)
-    deg = jnp.maximum(jnp.sum(a_f, axis=1, keepdims=True), 1.0)
-    neigh_mean = (a_f @ gene) / deg                    # (M, G) mean neighbour expression
-    return -p.signal_strength * neigh_mean
+def grn_drift(
+    gene: Float[Array, "M G"],
+    spec: GRNSpec,
+    signal: Float[Array, "M G"] | float = 0.0,
+) -> Float[Array, "M G"]:
+    """dg/dt for the whole population (M cells, G genes). `signal` adds exogenous
+    regulatory input (paracrine/juxtacrine ligands acting on the network)."""
+    reg = gene @ spec.W.T                         # (M, G): Σ_j W_ij g_j
+    # theta is a bias: production is ON when (regulatory input + bias) > 0.
+    # Repression-dominant genes use a positive bias (default-on), self-activating
+    # winner-take-all genes a negative bias (default-off).
+    activation = jax.nn.sigmoid(spec.steepness * (reg + spec.theta))
+    production = spec.alpha + spec.beta * activation + signal
+    return production - spec.gamma * gene
 
 
-def cell_type(gene: Float[Array, "M 2"], margin: float) -> Array:
-    """Fate readout: which gene dominates, else progenitor."""
-    a = gene[..., 0]
-    b = gene[..., 1]
-    return jnp.where(
-        a > b + margin, FATE_A,
-        jnp.where(b > a + margin, FATE_B, PROGENITOR),
-    ).astype(jnp.int32)
+def cell_fate(gene: Float[Array, "M G"], margin: float) -> Array:
+    """Fate read-out: the dominant gene's index (1-based), or PROGENITOR if no gene
+    leads by `margin`."""
+    top = jnp.max(gene, axis=-1)
+    arg = jnp.argmax(gene, axis=-1)
+    # second-highest, to require a clear winner
+    masked = gene.at[jnp.arange(gene.shape[0]), arg].set(-jnp.inf)
+    second = jnp.max(masked, axis=-1)
+    committed = (top - second) > margin
+    return jnp.where(committed, arg + 1, PROGENITOR).astype(jnp.int32)
+
+
+# --------------------------------------------------------------------------- #
+# network factories
+# --------------------------------------------------------------------------- #
+def toggle_switch(repression: float = 4.0, *, self_act: float = 0.0, alpha=0.05,
+                  beta=1.0, gamma=1.0, theta=1.0, steepness=6.0) -> GRNSpec:
+    """Bistable fate switch: two mutually-repressive genes (positive bias = each
+    default-on, repressed by the other) with optional self-activation. Cells with
+    any fate bias (from noise, asymmetric division, or a signal) sharpen into one
+    of the two committed fates."""
+    W = jnp.asarray([[self_act, -repression], [-repression, self_act]], dtype=jnp.float32)
+    return GRNSpec(
+        W=W,
+        alpha=jnp.full((2,), float(alpha)),
+        beta=jnp.full((2,), float(beta)),
+        gamma=jnp.full((2,), float(gamma)),
+        theta=jnp.full((2,), float(theta)),
+        steepness=steepness,
+    )
+
+
+def multi_fate(n_fates: int, *, self_act=4.0, cross_rep=4.0, alpha=0.05, beta=1.0,
+               gamma=1.0, theta=-1.0, steepness=6.0) -> GRNSpec:
+    """A winner-take-all differentiation circuit: each fate gene self-activates and
+    represses the others — a multistable network with `n_fates` attractors plus an
+    uncommitted (all-low) progenitor state (negative bias = default-off)."""
+    W = np.full((n_fates, n_fates), -cross_rep, dtype=np.float32)
+    np.fill_diagonal(W, self_act)
+    return GRNSpec(
+        W=jnp.asarray(W),
+        alpha=jnp.full((n_fates,), float(alpha)),
+        beta=jnp.full((n_fates,), float(beta)),
+        gamma=jnp.full((n_fates,), float(gamma)),
+        theta=jnp.full((n_fates,), float(theta)),
+        steepness=steepness,
+    )
