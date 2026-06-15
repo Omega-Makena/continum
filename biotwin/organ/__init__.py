@@ -5,6 +5,33 @@ efferent function is its output to the body. The framework + a secretory/endocri
 exemplar live here; contractile organs and joints (musculoskeletal) extend it.
 """
 
+from .contractile import (
+    ContractileOrgan,
+    ContractileParams,
+    ContractileState,
+    ContractileTrajectory,
+    ring,
+)
+from .joint import JointOrgan, JointParams, JointState, JointTrajectory
+from .muscle import MuscleParams, force_length, force_velocity, muscle_force
 from .organ import OrganModel, OrganParams, OrganState, OrganTrajectory
 
-__all__ = ["OrganModel", "OrganParams", "OrganState", "OrganTrajectory"]
+__all__ = [
+    "OrganModel",
+    "OrganParams",
+    "OrganState",
+    "OrganTrajectory",
+    "ContractileOrgan",
+    "ContractileParams",
+    "ContractileState",
+    "ContractileTrajectory",
+    "ring",
+    "JointOrgan",
+    "JointParams",
+    "JointState",
+    "JointTrajectory",
+    "MuscleParams",
+    "force_length",
+    "force_velocity",
+    "muscle_force",
+]
