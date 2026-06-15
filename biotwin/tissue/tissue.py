@@ -54,9 +54,11 @@ class TissueParams(eqx.Module):
     morphogen_decay: float = 0.15
     morphogen_target_gene: int = eqx.field(default=0, static=True)
     morphogen_gain: float = 0.4
-    # ECM secreted and degraded by cells
+    # ECM secreted and degraded by cells; low ECM -> anoikis (detachment death)
     ecm_secrete: float = 0.3
     ecm_degrade: float = 0.05
+    anoikis_threshold: float = 0.0     # local ECM below this drives apoptosis
+    anoikis_strength: float = 0.0
 
 
 @dataclass
@@ -120,8 +122,10 @@ class TissueModel(eqx.Module):
             morph_signal = receptor_response(morph_local, g,
                                              target_gene=p.morphogen_target_gene,
                                              gain=p.morphogen_gain)
-            cells2, _ = cell_step(cells, p.cell, ksub, dt,
-                                  nutrient=o2_local, extra_signal=morph_signal)
+            ecm_local = F.sample(ecm, pos, grid)
+            anoikis = p.anoikis_strength * jnp.clip(p.anoikis_threshold - ecm_local, 0.0, None)
+            cells2, _ = cell_step(cells, p.cell, ksub, dt, nutrient=o2_local,
+                                  extra_signal=morph_signal, death_signal=anoikis)
 
             st2 = TissueState(cells=cells2, oxygen=o2, morphogen=morph, ecm=ecm)
             return (st2, k), (cells2.alive, cells2.ctype, cells2.pos, o2, morph)

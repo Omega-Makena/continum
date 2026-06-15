@@ -76,18 +76,19 @@ class CellTrajectory:
         return fates
 
 
-def cell_step(st: CellState, p: CellParams, key, dt, *, nutrient=None, extra_signal=0.0):
+def cell_step(st: CellState, p: CellParams, key, dt, *, nutrient=None, extra_signal=0.0,
+              death_signal=0.0):
     """One integrated update of the cell population — metabolism, signalling, GRN,
     cycle/growth, state machine, division, death, mechanics.
 
     `nutrient` (M,) overrides the crowding-based supply (e.g. an oxygen field
-    sampled at each cell, from the tissue layer); `extra_signal` (M,G) adds an
-    exogenous regulatory input (e.g. a morphogen acting on the GRN). Returns the
-    new state and the per-step outputs (alive, ctype, cstate, pos, gene).
+    sampled at each cell); `extra_signal` (M,G) adds an exogenous regulatory input
+    (e.g. a morphogen); `death_signal` (M,) adds an external apoptotic drive (e.g.
+    anoikis from low ECM). Returns the new state and the per-step outputs.
     """
     sqrt_dt = jnp.sqrt(dt)
     cap, g = st.gene.shape
-    k_noise, k_death, k_apop, k_div, k_dn, k_pj = jax.random.split(key, 6)
+    k_noise, k_death, k_apop, k_div, k_dn, k_pj, k_turn = jax.random.split(key, 7)
     gene, vol, cyc_, divs = st.gene, st.volume, st.cycle, st.divisions
     energy, cstate, ctype, pos, alive = st.energy, st.cstate, st.ctype, st.pos, st.alive
     af = alive.astype(gene.dtype)
@@ -116,16 +117,19 @@ def cell_step(st: CellState, p: CellParams, key, dt, *, nutrient=None, extra_sig
     gene = jnp.clip(gene + af[:, None] * (dgene * dt + noise), 0.0, None)
     ctype = jnp.where(alive, cell_fate(gene, p.type_margin), ctype)
 
-    # --- cycle + growth -----------------------------------------------------
+    # --- cycle + growth (terminally-differentiated fates are post-mitotic) ---
+    # (postmitotic_fate is static, so this is a trace-time branch, not jnp.where)
+    cycling = prolif if p.postmitotic_fate < 0 else prolif & (ctype < p.postmitotic_fate)
     ready = cyc.readiness(vol, energy, size_checkpoint=p.size_checkpoint,
                           energy_checkpoint=p.energy_checkpoint)
-    rate = cyc.cycle_rate(cyc_, ready, p.cycle_rate) * prolif.astype(gene.dtype)
+    rate = cyc.cycle_rate(cyc_, ready, p.cycle_rate) * cycling.astype(gene.dtype)
     cyc_ = cyc_ + af * rate * dt
     dvol = cyc.growth_deriv(vol, energy, growth_rate=p.growth_rate, max_volume=p.max_volume)
     vol = vol + af * dvol * dt
 
     # --- state machine ------------------------------------------------------
     apop_sig = jax.nn.sigmoid(p.apoptosis_steepness * (crowding - p.apoptosis_crowd_threshold))
+    apop_sig = apop_sig + death_signal           # external drive (e.g. anoikis)
     cstate = update_cstate(cstate, energy, crowding, divs, apop_sig,
                            quiescence_energy=p.quiescence_energy, contact_inhibit=p.contact_inhibit,
                            max_divisions=p.max_divisions, necrosis_energy=p.necrosis_energy,
@@ -133,8 +137,8 @@ def cell_step(st: CellState, p: CellParams, key, dt, *, nutrient=None, extra_sig
     spont = jax.random.uniform(k_apop, (cap,)) < (1.0 - jnp.exp(-p.spontaneous_apoptosis * dt))
     cstate = jnp.where(alive & spont & is_proliferating(cstate), APOPTOTIC, cstate)
 
-    # --- division -----------------------------------------------------------
-    dividing = alive & is_proliferating(cstate) & (cyc_ >= 1.0)
+    # --- division (only cycling, i.e. non-post-mitotic, cells) --------------
+    dividing = alive & cycling & is_proliferating(cstate) & (cyc_ >= 1.0)
     dead = ~alive
     div_idx = jnp.where(dividing, size=cap, fill_value=-1)[0]
     slot_idx = jnp.where(dead, size=cap, fill_value=-1)[0]
@@ -163,6 +167,13 @@ def cell_step(st: CellState, p: CellParams, key, dt, *, nutrient=None, extra_sig
         jax.random.uniform(k_death, (cap,)) < (1.0 - jnp.exp(-p.death_exec_rate * dt))
     )
     alive = alive & ~executed
+    # turnover of terminally-differentiated (post-mitotic) cells
+    if p.postmitotic_fate >= 0:
+        postmitotic = ctype >= p.postmitotic_fate
+        turnover = alive & postmitotic & (
+            jax.random.uniform(k_turn, (cap,)) < (1.0 - jnp.exp(-p.turnover_rate * dt))
+        )
+        alive = alive & ~turnover
 
     # --- mechanics ----------------------------------------------------------
     f = mech.interaction_force(pos, alive, cell_radius=p.cell_radius,

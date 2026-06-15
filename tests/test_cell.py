@@ -219,6 +219,28 @@ def test_simulate_deterministic_given_key():
     np.testing.assert_array_equal(np.asarray(a.gene_series), np.asarray(b.gene_series))
 
 
+def test_postmitotic_fates_turn_over_without_proliferating():
+    # differentiated cells (fate 2) are post-mitotic and turn over; they must not
+    # grow the population and should decline.
+    spec = multi_fate(2)
+    cap, m = 80, 30
+    diff = jnp.tile(jnp.array([0.1, 1.2]), (m, 1))          # gene 1 dominant -> fate 2
+    gene = jnp.concatenate([diff, jnp.full((cap - m, 2), 0.3)])
+    grid = 24.0 * jax.random.uniform(jax.random.PRNGKey(7), (cap, 2)) - 12.0
+    st = CellState(
+        gene=gene, volume=jnp.ones(cap), cycle=jnp.zeros(cap),
+        divisions=jnp.zeros(cap, jnp.int32), energy=jnp.ones(cap),
+        cstate=jnp.zeros(cap, jnp.int32), ctype=jnp.zeros(cap, jnp.int32),
+        pos=grid, alive=jnp.arange(cap) < m,
+    )
+    model = CellPopulationModel(CellParams(
+        grn=spec, postmitotic_fate=2, turnover_rate=0.4, cycle_rate=1.2,
+        necrosis_energy=0.0, spontaneous_apoptosis=0.0, repulsion=0.0,
+    ))
+    pop = model.simulate(st, 0.0, 10.0, jax.random.PRNGKey(0), n_save=20).population_series()
+    assert pop[-1] < pop[0]                                  # turnover, no proliferation
+
+
 def test_seed_population_fields():
     st = seed_population(10, 32, jax.random.PRNGKey(0))
     assert st.capacity == 32 and st.n_alive() == 10

@@ -62,6 +62,10 @@ class CellParams(eqx.Module):
     energy_checkpoint: float = 0.4
     growth_rate: float = 1.0
     max_volume: float = 2.0
+    # terminal differentiation: fates with index >= postmitotic_fate stop cycling
+    # (post-mitotic) and turn over at turnover_rate. -1 disables (all fates cycle).
+    postmitotic_fate: int = eqx.field(default=-1, static=True)
+    turnover_rate: float = 0.0
 
     # state machine
     quiescence_energy: float = 0.25

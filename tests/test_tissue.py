@@ -63,6 +63,32 @@ def test_morphogen_organizer_patterns_fate():
     assert left_fate1 > right_fate1                # morphogen biases nearby fate
 
 
+def test_ecm_anoikis_reduces_survival():
+    # with anoikis on (cells need ECM to survive), fewer cells persist than without
+    grid = Grid(n=21, dx=1.0, origin=(-10.0, -10.0))
+    xs, ys = np.meshgrid(np.linspace(-6, 6, 6), np.linspace(-6, 6, 6))
+    pos = jnp.asarray(np.stack([xs.ravel(), ys.ravel()], axis=1), jnp.float32)  # 36 spread cells
+    n = pos.shape[0]
+    cells = CellState(
+        gene=jnp.full((n, 2), 0.4), volume=jnp.ones(n), cycle=jnp.zeros(n),
+        divisions=jnp.zeros(n, jnp.int32), energy=jnp.ones(n),
+        cstate=jnp.zeros(n, jnp.int32), ctype=jnp.zeros(n, jnp.int32),
+        pos=pos, alive=jnp.ones(n, bool),
+    )
+    base = dict(cell=CellParams(cycle_rate=0.0, growth_rate=0.0, necrosis_energy=0.0,
+                                spontaneous_apoptosis=0.0, apoptosis_crowd_threshold=1e6,
+                                repulsion=0.0),
+                grid=grid, vessel_positions=jnp.array([[0.0, 0.0]]), o2_supply=5.0,
+                ecm_secrete=0.05, ecm_degrade=0.6)
+    off = TissueModel(TissueParams(anoikis_strength=0.0, **base))
+    on = TissueModel(TissueParams(anoikis_threshold=1.0, anoikis_strength=3.0, **base))
+    k = jax.random.PRNGKey(1)
+    p_off = off.simulate(seed_tissue(cells, grid), 0.0, 8.0, k, n_save=10).population_series()
+    p_on = on.simulate(seed_tissue(cells, grid), 0.0, 8.0, k, n_save=10).population_series()
+    assert p_off[-1] == n                          # no death without anoikis
+    assert p_on[-1] < p_off[-1]                     # anoikis kills detached cells
+
+
 def test_tissue_runs_deterministic_and_finite():
     grid = Grid(n=17)
     cells = seed_population(10, 32, jax.random.PRNGKey(0))
