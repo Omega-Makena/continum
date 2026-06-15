@@ -15,7 +15,7 @@ from .grn import (
     multi_fate,
     toggle_switch,
 )
-from .population import CellPopulationModel, CellTrajectory
+from .population import CellPopulationModel, CellTrajectory, cell_step
 from .signalling import neighbour_inhibition, paracrine_field, receptor_response
 from .state import CellParams, CellState, seed_population
 from .statemachine import (
@@ -57,4 +57,5 @@ __all__ = [
     # population
     "CellPopulationModel",
     "CellTrajectory",
+    "cell_step",
 ]

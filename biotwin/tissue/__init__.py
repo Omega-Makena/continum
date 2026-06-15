@@ -10,10 +10,24 @@ from .bridge import (
     tissue_metrics,
     tissue_metrics_series,
 )
+from .fields import Grid
+from .tissue import (
+    TissueModel,
+    TissueParams,
+    TissueState,
+    TissueTrajectory,
+    seed_tissue,
+)
 
 __all__ = [
     "contact_graph",
     "cells_to_morphstate",
     "tissue_metrics",
     "tissue_metrics_series",
+    "Grid",
+    "TissueModel",
+    "TissueParams",
+    "TissueState",
+    "TissueTrajectory",
+    "seed_tissue",
 ]
