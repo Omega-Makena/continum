@@ -28,6 +28,7 @@ from biotwin.cell.signalling import receptor_response
 from biotwin.cell.state import CellParams, CellState
 
 from . import fields as F
+from . import polarity as pol
 from .fields import Grid
 
 
@@ -59,6 +60,10 @@ class TissueParams(eqx.Module):
     ecm_degrade: float = 0.05
     anoikis_threshold: float = 0.0     # local ECM below this drives apoptosis
     anoikis_strength: float = 0.0
+    # basement membrane (epithelial architecture): anchor cells into a monolayer
+    basement_y: float = -10.0
+    basement_rest_height: float = 1.0
+    basement_strength: float = 0.0     # 0 = no basement membrane
 
 
 @dataclass
@@ -124,8 +129,12 @@ class TissueModel(eqx.Module):
                                              gain=p.morphogen_gain)
             ecm_local = F.sample(ecm, pos, grid)
             anoikis = p.anoikis_strength * jnp.clip(p.anoikis_threshold - ecm_local, 0.0, None)
+            bforce = pol.basement_force(pos, alive, membrane_y=p.basement_y,
+                                        rest_height=p.basement_rest_height,
+                                        strength=p.basement_strength)
             cells2, _ = cell_step(cells, p.cell, ksub, dt, nutrient=o2_local,
-                                  extra_signal=morph_signal, death_signal=anoikis)
+                                  extra_signal=morph_signal, death_signal=anoikis,
+                                  extra_force=bforce)
 
             st2 = TissueState(cells=cells2, oxygen=o2, morphogen=morph, ecm=ecm)
             return (st2, k), (cells2.alive, cells2.ctype, cells2.pos, o2, morph)

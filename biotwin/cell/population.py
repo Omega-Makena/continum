@@ -77,7 +77,7 @@ class CellTrajectory:
 
 
 def cell_step(st: CellState, p: CellParams, key, dt, *, nutrient=None, extra_signal=0.0,
-              death_signal=0.0):
+              death_signal=0.0, extra_force=0.0):
     """One integrated update of the cell population — metabolism, signalling, GRN,
     cycle/growth, state machine, division, death, mechanics.
 
@@ -180,6 +180,7 @@ def cell_step(st: CellState, p: CellParams, key, dt, *, nutrient=None, extra_sig
                                adhesion_range=p.adhesion_range, repulsion=p.repulsion,
                                adhesion=p.adhesion)
     f = f + mech.chemotaxis_force(ligand, pos, alive, radius=p.crowd_radius, strength=p.chemotaxis)
+    f = f + extra_force                          # external force (e.g. basement-membrane anchorage)
     pos = mech.step_positions(pos, f, alive, mobility=p.mobility, dt=dt)
 
     st2 = CellState(gene=gene, volume=vol, cycle=cyc_, divisions=divs, energy=energy,
